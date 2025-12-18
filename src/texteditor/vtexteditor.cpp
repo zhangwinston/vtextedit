@@ -10,6 +10,7 @@
 #include <vtextedit/theme.h>
 #include <vtextedit/viconfig.h>
 #include <vtextedit/vtextedit.h>
+#include <vtextedit/vtexteditor.h>
 
 #include "editorcompleter.h"
 #include "editorindicatorsborder.h"
@@ -1313,4 +1314,9 @@ void VTextEditor::updateIndicatorsBorder() { m_indicatorsBorder->updateBorder();
 
 void VTextEditor::setLeaderKeyToSkip(int p_key, Qt::KeyboardModifiers p_modifiers) {
   m_textEdit->setLeaderKeyToSkip(p_key, p_modifiers);
+}
+
+void VTextEditor::setNavigationModeKeyToSkip(int p_key, Qt::KeyboardModifiers p_modifiers,
+                                             bool withLeaderkey) {
+  m_textEdit->setNavigationModeKeysToSkip(p_key, p_modifiers, withLeaderkey);
 }

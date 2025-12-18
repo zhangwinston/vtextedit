@@ -2,6 +2,7 @@
 
 #include "extraselectionmgr.h"
 #include <vtextedit/texteditutils.h>
+#include <vtextedit/textutils.h>
 #include <vtextedit/vtextedit.h>
 
 #include <QTextBlock>
@@ -161,7 +162,22 @@ FindResult FindReplaceHelper::replaceText(const QString &p_text, FindFlags p_fla
     if (m_revealBlockCallback && cursor.block().isValid() && !cursor.block().isVisible()) {
       m_revealBlockCallback(cursor.block());
     }
-    cursor.insertText(text);
+    // modify by zhangyw for newline replace: in regular-expression mode a
+    // literal "\n" in the replacement inserts a real line break.
+    const auto items = (p_flags & FindFlag::RegularExpression)
+                           ? TextUtils::listWithNewline(text)
+                           : QStringList();
+    if (!items.isEmpty()) {
+      for (const auto &item : items) {
+        if (item == QLatin1String("\\n")) {
+          cursor.insertBlock();
+        } else {
+          cursor.insertText(item);
+        }
+      }
+    } else {
+      cursor.insertText(text);
+    }
     m_textEdit->setTextCursor(cursor);
     result.m_totalMatches = 1;
     clearSearchHighlight();
@@ -200,7 +216,22 @@ FindResult FindReplaceHelper::replaceAll(const QString &p_text, FindFlags p_flag
     for (auto it = replacements.crbegin(); it != replacements.crend(); ++it) {
       cursor.setPosition(it->m_start);
       cursor.setPosition(it->m_end, QTextCursor::KeepAnchor);
-      cursor.insertText(it->m_text);
+      // modify by zhangyw for newline replace: in regular-expression mode a
+      // literal "\n" in the replacement inserts a real line break.
+      const auto items = (p_flags & FindFlag::RegularExpression)
+                             ? TextUtils::listWithNewline(it->m_text)
+                             : QStringList();
+      if (!items.isEmpty()) {
+        for (const auto &item : items) {
+          if (item == QLatin1String("\\n")) {
+            cursor.insertBlock();
+          } else {
+            cursor.insertText(item);
+          }
+        }
+      } else {
+        cursor.insertText(it->m_text);
+      }
     }
     cursor.endEditBlock();
     if (m_revealBlockCallback && finalCursor.block().isValid() &&
