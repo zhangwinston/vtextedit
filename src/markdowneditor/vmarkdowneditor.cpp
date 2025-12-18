@@ -2425,6 +2425,9 @@ void VMarkdownEditor::setupSyntaxHighlighter() {
   updateSpellCheck();
   perf.checkpoint("spellcheck_done");
   connect(getHighlighter(), &MarkdownHighlighter::highlightCompleted, this, [this]() {
+    // Code-block userState is assigned during parse/highlight. The first layout
+    // often runs before that, so re-apply leading with the correct states.
+    documentLayout()->relayout();
     m_textEdit->updateCursorWidth();
     auto numberer = findChild<HeadingSourceNumberer *>(
         QStringLiteral("vte_heading_source_numberer"), Qt::FindDirectChildrenOnly);
@@ -2433,6 +2436,8 @@ void VMarkdownEditor::setupSyntaxHighlighter() {
     }
     // Parsing is passive. Only cursor navigation may request caret visibility;
     // a late result must not chase an off-screen caret after scrolling/unfolding.
+    // (An in-place preview widget holding the focus is likewise never yanked:
+    // nothing here chases the caret at all.)
   });
 }
 
@@ -2469,6 +2474,13 @@ void VMarkdownEditor::setupDocumentLayout() {
 
   connect(m_textEdit, &VTextEdit::cursorWidthChanged, this,
           [this]() { documentLayout()->setCursorWidth(m_textEdit->cursorWidth()); });
+  connect(m_textEdit, &VTextEdit::cursorPositionChanged, this, [this]() {
+    QTextCursor cursor(m_textEdit->textCursor());
+    if (cursor.blockNumber() != documentLayout()->cursorBlockNumber()) {
+      documentLayout()->setCursorBlockNumber(cursor.block());
+      m_textEdit->viewport()->update();
+    }
+  });
 }
 
 TextDocumentLayout *VMarkdownEditor::documentLayout() const {
@@ -2484,6 +2496,13 @@ void VMarkdownEditor::setupPreviewMgr() {
   connect(m_previewMgr, &PreviewMgr::requestUpdateImageLinks, getHighlighter(),
           &MarkdownHighlighter::updateHighlight);
 
+  // Cursor navigation (unlike preview relayout) used to leave a blockwise
+  // preview clipped under the last line; re-check after every caret move.
+  connect(m_textEdit, &QTextEdit::cursorPositionChanged, this, [this]() {
+    if (m_previewMgrInterface) {
+      m_previewMgrInterface->ensureBlockPreviewVisible();
+    }
+  });
   // Interactive preview widgets. The host is an internal QObject child so no
   // exported class needs a new data member.
   auto host = new InteractivePreviewHost(this);
@@ -2709,6 +2728,8 @@ void VMarkdownEditor::updateFromConfig() {
       theme()->editorStyle(Theme::ListItemGuide).textColor(),
       theme()->editorStyle(Theme::ActiveListItem).backgroundColor());
   applyConcealRanges(getHighlighter()->getConcealRanges());
+  documentLayout()->setLeadingSpaceOfCodeBlockFactor(
+      m_config->m_leading_space_line_code_block_factor);
 
   updateInplacePreviewSources();
 

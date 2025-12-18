@@ -180,6 +180,13 @@ public:
   // Source syntax for display math, independent of typesetting/preview transport.
   // Hosts select LaTeX for KaTeX/MathJax and Typst for the Typst math renderer.
   QString m_mathHighlightSyntax = QStringLiteral("LaTeX");
+  // Conceal only destinations longer than this many grapheme clusters.
+  int m_concealLengthThreshold = 20;
+
+  // Extra leading for lines inside fenced code blocks, as a factor of font height.
+  // Regular text line spacing is controlled by TextEditorConfig::m_lineSpacing.
+  qreal m_leading_space_line_code_block_factor = 0.0;
+
 
   // Fold a foldable region as soon as it first gets a valid in-place preview,
   // painted or interactive. Only the initial state is decided, once per
