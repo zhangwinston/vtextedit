@@ -277,7 +277,7 @@ target_link_libraries(VTextEdit PUBLIC
     sonnet-hunspell
     Hunspell
 )
-target_link_libraries(VTextEdit PRIVATE Qt6::GuiPrivate VAsciiQuack)
+target_link_libraries(VTextEdit PRIVATE Qt${QT_DEFAULT_MAJOR_VERSION}::GuiPrivate VAsciiQuack)
 if(MSVC)
     set_source_files_properties(asciidoceditor/asciidocdocument.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
 endif()
