@@ -3,6 +3,7 @@
 #include "syntaxhighlighting_p.h"
 #include <utils/editorinittrace.h>
 
+#include <QHash>
 #include <AbstractHighlighter>
 #include <Format>
 #include <Repository>
@@ -48,8 +49,20 @@ struct StyleKey {
   }
 
   friend size_t qHash(const StyleKey &p_key, size_t p_seed = 0) noexcept {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     return qHashMulti(p_seed, p_key.foreground, p_key.background, p_key.selectedForeground,
                       p_key.selectedBackground, p_key.decorations);
+#else
+    // qHashMulti is Qt 6 only; hand-roll the same seed-combining sequence.
+    size_t h = p_seed;
+    for (size_t component :
+         {::qHash(p_key.foreground, h), ::qHash(p_key.background, h),
+          ::qHash(p_key.selectedForeground, h), ::qHash(p_key.selectedBackground, h),
+          ::qHash(p_key.decorations, h)}) {
+      h ^= component + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+    }
+    return h;
+#endif
   }
 };
 
