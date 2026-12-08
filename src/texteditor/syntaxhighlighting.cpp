@@ -774,7 +774,7 @@ public:
         break;
       }
       m_lineStart = start + indent;
-      state = highlightLine(p_source.sliced(m_lineStart, end - m_lineStart), state);
+      state = highlightLine(p_source.mid(m_lineStart, end - m_lineStart), state);
       if (!result.error.isEmpty()) {
         const auto error = result.error;
         result = Result();
