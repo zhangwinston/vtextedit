@@ -34,7 +34,7 @@ void MathBlockHighlighter::highlight(TimeStamp p_timeStamp,
                                    ? 1
                                    : 0;
       const auto tokens =
-          m_context->highlight(source.sliced(prefix, source.size() - 2 * prefix), m_syntax);
+          m_context->highlight(source.mid(prefix, source.size() - 2 * prefix), m_syntax);
       if (!tokens.error.isEmpty()) {
         qWarning() << "Native math highlighting failed:" << tokens.error;
       } else {

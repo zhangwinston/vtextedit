@@ -622,7 +622,7 @@ void MarkdownHighlighter::updateMathBlocks(
         const auto block = doc->findBlockByNumber(b);
         const auto newline = source.indexOf(QLatin1Char('\n'), start);
         const auto end = newline < 0 ? source.size() : newline;
-        if (!block.isValid() || source.sliced(start, end - start) != block.text()) {
+        if (!block.isValid() || source.mid(start, end - start) != block.text()) {
           ok = false;
           break;
         }

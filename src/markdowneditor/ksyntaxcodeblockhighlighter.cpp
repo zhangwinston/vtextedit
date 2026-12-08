@@ -41,7 +41,7 @@ void KSyntaxCodeBlockHighlighter::highlightInternal(int p_idx) {
   while (indentation < firstNewline && source[indentation].isSpace()) {
     ++indentation;
   }
-  const auto body = source.sliced(firstNewline + 1, lastNewline - firstNewline - 1);
+  const auto body = source.mid(firstNewline + 1, lastNewline - firstNewline - 1);
   const auto tokens =
       SyntaxHighlightingAccess::highlight(*m_context, body, block.m_lang, indentation);
   if (!tokens.error.isEmpty()) {
