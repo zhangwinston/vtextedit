@@ -167,7 +167,7 @@ bool isPhpOpenTagAt(QStringView p_source, qsizetype p_pos) {
   if (next == QLatin1Char('=') || next.isSpace()) {
     return true;
   }
-  return p_source.sliced(after).startsWith(QLatin1String("php"), Qt::CaseInsensitive) &&
+  return p_source.mid(after).startsWith(QLatin1String("php"), Qt::CaseInsensitive) &&
          (after + 3 >= p_source.size() ||
           (!p_source[after + 3].isLetterOrNumber() && p_source[after + 3] != QLatin1Char('_')));
 }
@@ -212,7 +212,7 @@ bool trySkipHeredocOrNowdoc(QStringView p_source, qsizetype &p_pos) {
   while (j < p_source.size() && isPhpIdentChar(p_source[j])) {
     ++j;
   }
-  const QStringView label = p_source.sliced(labelStart, j - labelStart);
+  const QStringView label = p_source.mid(labelStart, j - labelStart);
   if (!quote.isNull()) {
     if (j >= p_source.size() || p_source[j] != quote) {
       return false;
@@ -239,7 +239,7 @@ bool trySkipHeredocOrNowdoc(QStringView p_source, qsizetype &p_pos) {
            (p_source[line] == QLatin1Char(' ') || p_source[line] == QLatin1Char('\t'))) {
       ++line;
     }
-    if (p_source.sliced(line).startsWith(label)) {
+    if (p_source.mid(line).startsWith(label)) {
       const qsizetype afterLabel = line + label.size();
       if (afterLabel >= p_source.size() || !isPhpIdentChar(p_source[afterLabel])) {
         p_pos = afterLabel;
