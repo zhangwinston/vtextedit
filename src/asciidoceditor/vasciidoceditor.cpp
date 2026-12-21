@@ -34,9 +34,10 @@ md::ConcealRanges concealment(const AsciiDocDocument &p_document, bool p_hideSyn
       return;
     }
     const int first = ranges.m_spans.size();
-    ranges.m_spans.emplaceBack(p_start, p_bodyStart);
+    // QList::emplaceBack is Qt 6.0+; ElementRegion has the matching constructor.
+    ranges.m_spans.append(md::ElementRegion(p_start, p_bodyStart));
     if (p_bodyEnd < p_end) {
-      ranges.m_spans.emplaceBack(p_bodyEnd, p_end);
+      ranges.m_spans.append(md::ElementRegion(p_bodyEnd, p_end));
     }
     ranges.m_elements.append({{p_start, p_end}, p_kind, first, int(ranges.m_spans.size()) - first});
   };
@@ -75,10 +76,15 @@ md::ConcealRanges concealment(const AsciiDocDocument &p_document, bool p_hideSyn
     }
     // The resolved target may include imagesdir or expanded attributes. Only
     // the authored target between the block macro and its attributes is eligible.
-    const auto macro = source.sliced(block.m_start, block.m_end - block.m_start);
+    const auto macro = source.mid(block.m_start, block.m_end - block.m_start);
     constexpr QStringView prefix = u"image::";
     if (macro.startsWith(prefix)) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       const int open = macro.indexOf(u'[');
+#else
+      // QStringView::indexOf is Qt 6.0+; search a copy of the macro line.
+      const int open = macro.toString().indexOf(QLatin1Char('['));
+#endif
       if (open > prefix.size()) {
         destination(Element::ImageUrl, block.m_start + prefix.size(), block.m_start + open);
       }

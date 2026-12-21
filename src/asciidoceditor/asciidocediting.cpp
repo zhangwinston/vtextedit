@@ -17,29 +17,35 @@ ListPrefix listPrefix(QStringView p_line) {
     ++prefix.m_indent;
   }
   prefix.m_end = prefix.m_indent;
-  const auto content = p_line.sliced(prefix.m_indent);
+  const auto content = p_line.mid(prefix.m_indent);
   if (content.isEmpty() || (content.front() != u'*' && content.front() != u'.' &&
                             content.front() != u'-' && !content.front().isDigit())) {
     return prefix;
   }
   static const QRegularExpression pattern(
       QStringLiteral(R"(^(\*{1,5}|-|\.{1,5}|[0-9]{1,9}\.)[ \t]+(?:\[([ xX*])\](?:[ \t]+|$))?)"));
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
   const auto match = pattern.matchView(content);
+#else
+  // QRegularExpression::matchView() is Qt 6.5+; match() over a copy matches
+  // identically on older kits (including Qt 5.15).
+  const auto match = pattern.match(content.toString());
+#endif
   if (!match.hasMatch()) {
     return prefix;
   }
   const auto marker = match.capturedView(1);
   if ((marker == u"*" || marker == u"-") && prefix.m_indent <= 3 &&
       content.size() == 2 * match.capturedEnd() + 1 && content.endsWith(marker) &&
-      content.first(match.capturedEnd()) ==
-          content.sliced(match.capturedEnd(), match.capturedEnd())) {
+      content.left(match.capturedEnd()) ==
+          content.mid(match.capturedEnd(), match.capturedEnd())) {
     return prefix; // Thematic break: * * * or - - -.
   }
   prefix.m_markerEnd = prefix.m_indent + int(match.capturedEnd(1));
   prefix.m_end += int(match.capturedEnd());
   prefix.m_depth = marker.front().isDigit() ? 1 : int(marker.size());
   prefix.m_ordered = marker.back() == u'.';
-  prefix.m_task = match.hasCaptured(2);
+  prefix.m_task = match.capturedEnd(2) >= 0;
   prefix.m_checked = prefix.m_task && match.capturedView(2) != u" ";
   return prefix;
 }
@@ -146,13 +152,15 @@ bool needsDouble(QStringView p_line, int p_start, int p_end, QChar p_mark) {
       after == p_mark || (p_mark == u'*' && (before == u'/' || before == u':'))) {
     return true;
   }
-  const auto body = p_line.sliced(p_start, p_end - p_start);
+  const auto body = p_line.mid(p_start, p_end - p_start);
   if (body.isEmpty()) {
     return false;
   }
   // asciiquack's constrained #...# additionally requires ASCII alphanumeric ends.
   const auto alnum = [](QChar p_ch) { return p_ch.unicode() < 128 && p_ch.isLetterOrNumber(); };
-  return body.contains(p_mark) || (p_mark == u'#' && (!alnum(body.front()) || !alnum(body.back())));
+  const auto bodyText = body.toString();
+  return bodyText.contains(p_mark) ||
+         (p_mark == u'#' && (!alnum(body.front()) || !alnum(body.back())));
 }
 
 void formatInline(QTextCursor &p_cursor, Action p_action, bool p_cell) {
@@ -182,9 +190,9 @@ void formatInline(QTextCursor &p_cursor, Action p_action, bool p_cell) {
       }
     }
 
-    const auto before = p_line.first(p_start);
-    const auto after = p_line.sliced(p_end);
-    const auto body = p_line.sliced(p_start, p_end - p_start);
+    const auto before = p_line.left(p_start);
+    const auto after = p_line.mid(p_end);
+    const auto body = p_line.mid(p_start, p_end - p_start);
     // Toggle both an existing body selection and a selection including its markers.
     const bool wide =
         !stem && ((before.endsWith(doubled) && after.startsWith(doubled)) ||
@@ -312,7 +320,7 @@ void wrapBlock(QTextCursor &p_cursor, Action p_action, const QString &p_language
     const int end = qMin(block.length() - 1, p_cursor.selectionEnd() - block.position());
     if (end - start >= width) {
       const auto text = block.text();
-      const auto part = QStringView(text).sliced(start, end - start);
+      const auto part = text.mid(start, end - start);
       if (std::all_of(part.begin(), part.end(), [mark](QChar p_ch) { return p_ch == mark; })) {
         width = end - start + 1;
       }
@@ -354,12 +362,12 @@ void insertMacro(QTextCursor &p_cursor, Action p_action, const QStringList &p_fi
 bool validPayload(Action p_action, const QVariant &p_data) {
   switch (p_action) {
   case Action::Section:
-    return p_data.typeId() == QMetaType::Int && p_data.toInt() >= 1 && p_data.toInt() <= 5;
+    return p_data.userType() == QMetaType::Int && p_data.toInt() >= 1 && p_data.toInt() <= 5;
   case Action::Checklist:
-    return p_data.typeId() == QMetaType::Bool;
+    return p_data.userType() == QMetaType::Bool;
   case Action::Image:
   case Action::Link: {
-    if (p_data.typeId() != QMetaType::QStringList) {
+    if (p_data.userType() != QMetaType::QStringList) {
       return false;
     }
     const auto fields = p_data.toStringList();
@@ -370,14 +378,14 @@ bool validPayload(Action p_action, const QVariant &p_data) {
   case Action::SourceBlock: {
     static const QRegularExpression invalid(QStringLiteral("[,\\[\\]\\s]"));
     return !p_data.isValid() ||
-           (p_data.typeId() == QMetaType::QString && !p_data.toString().contains(invalid));
+           (p_data.userType() == QMetaType::QString && !p_data.toString().contains(invalid));
   }
   case Action::Table: {
     if (!p_data.isValid()) {
       return true;
     }
     const auto size = p_data.toSize();
-    return p_data.typeId() == QMetaType::QSize && !size.isEmpty() &&
+    return p_data.userType() == QMetaType::QSize && !size.isEmpty() &&
            qint64(size.width()) * size.height() <= 65536;
   }
   case Action::DocumentTitle:
@@ -505,7 +513,7 @@ private:
       }
       if (!above && text[prefix.m_indent].isDigit()) {
         const int digits = prefix.m_markerEnd - prefix.m_indent - 1;
-        const int number = QStringView(text).sliced(prefix.m_indent, digits).toInt();
+        const int number = text.mid(prefix.m_indent, digits).toInt();
         next.replace(prefix.m_indent, digits,
                      QString::number(number + 1).rightJustified(digits, u'0'));
       }

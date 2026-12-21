@@ -3,8 +3,9 @@
 #include <attr_list.h>
 #include <parser.hpp>
 
+#include <QByteArray>
 #include <QRegularExpression>
-#include <QStringTokenizer>
+#include <QStringList>
 
 #include <array>
 
@@ -40,9 +41,12 @@ bool project(const adoc::Block &p_block, TableGrid &p_grid) {
   p_grid.m_tags.reserve(rows);
   std::array<int, TableGrid::c_maxColumns> occupiedUntil{};
   for (int r = 0; r < rows; ++r) {
-    auto &cells = p_grid.m_cells.emplaceBack(columns);
-    auto &spans = p_grid.m_spans.emplaceBack(columns);
-    p_grid.m_tags.emplaceBack(columns);
+    // QList::emplaceBack is Qt 6.0+; append the same sized row instead.
+    p_grid.m_cells.append(QVector<QString>(columns));
+    auto &cells = p_grid.m_cells.last();
+    p_grid.m_spans.append(QVector<QPoint>(columns));
+    auto &spans = p_grid.m_spans.last();
+    p_grid.m_tags.append(QVector<QString>(columns));
     int c = 0;
     for (const auto &cell : p_block.m_rows.at(r)) {
       while (c < columns && occupiedUntil[c] > r) {
@@ -70,6 +74,13 @@ bool project(const adoc::Block &p_block, TableGrid &p_grid) {
   return true;
 }
 
+// QByteArrayView is Qt 6.0+; the Qt 5 build materializes a tiny key copy.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+using KeyBytes = QByteArrayView;
+#else
+using KeyBytes = QByteArray;
+#endif
+
 // Use the native attribute tokenizer: a comma (or even "cols=") inside an
 // unrelated quoted value is not a boundary. Its value points into the UTF-8
 // input, so only convert the offset of an actual cols value to UTF-16.
@@ -83,7 +94,7 @@ struct Attributes {
   bool m_quoted = false;
 
   void scan(QStringView p_line, int p_start) {
-    const auto bytes = p_line.sliced(1, p_line.size() - 2).toUtf8();
+    const auto bytes = p_line.mid(1, p_line.size() - 2).toUtf8();
     struct Scan {
       Attributes &m_attributes;
       const char *m_data;
@@ -94,7 +105,7 @@ struct Attributes {
         [](void *p_scan, const char *p_key, size_t p_keySize, const char *p_value, size_t p_size) {
           const auto &input = *static_cast<Scan *>(p_scan);
           auto &attrs = input.m_attributes;
-          const QByteArrayView key(p_key, qsizetype(p_keySize));
+          const KeyBytes key(p_key, qsizetype(p_keySize));
           if (key == "format" || key == "separator") {
             attrs.m_standalone = false;
           }
@@ -123,8 +134,13 @@ Attributes attributes(const AsciiDocDocument &p_document, const adoc::Block &p_b
   bool decoration = false;
   for (int pos = p_block.m_start; pos > 0;) {
     const int end = pos - 1;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     pos = int(source.first(end).lastIndexOf('\n')) + 1;
-    const auto line = source.sliced(pos, end - pos);
+#else
+    // QStringView::first(n)/lastIndexOf are Qt 6.0+; scan a copy of the prefix.
+    pos = source.left(end).toString().lastIndexOf(QLatin1Char('\n')) + 1;
+#endif
+    const auto line = source.mid(pos, end - pos);
     const auto trimmed = line.trimmed();
     if (trimmed.isEmpty()) {
       gap = true;
@@ -156,10 +172,15 @@ Attributes attributes(const AsciiDocDocument &p_document, const adoc::Block &p_b
     }
   }
   if (p_block.m_end < source.size()) {
-    auto next = source.sliced(p_block.m_end + 1);
+    auto next = source.mid(p_block.m_end + 1);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     const auto newline = next.indexOf('\n');
+#else
+    // QStringView::indexOf is Qt 6.0+; search a copy of the trailing line.
+    const auto newline = next.toString().indexOf(QLatin1Char('\n'));
+#endif
     if (newline >= 0) {
-      next = next.first(newline);
+      next = next.left(newline);
     }
     if (!next.trimmed().isEmpty()) {
       attrs.m_standalone = false;
@@ -194,19 +215,29 @@ bool readColumns(QStringView p_value, TableGrid &p_grid) {
   static const QRegularExpression spec(
       QStringLiteral(R"(^(?:([0-9]+)\*)?([<^>]?(?:\.[<^>])?(?:[0-9]+%?|~)?[adehlms]?)$)"));
   int column = 0;
-  for (const auto part : p_value.tokenize(QLatin1Char(','))) {
+  // QStringView::tokenize is Qt 6.0+; iterate the same comma split with indexOf
+  // so tokens remain views into one local copy (empty tokens are kept, exactly
+  // like tokenize()).
+  const QString valueText = p_value.toString();
+  const QStringView value(valueText);
+  int from = 0;
+  while (from <= valueText.size()) {
+    const int comma = valueText.indexOf(QLatin1Char(','), from);
+    const auto part = value.mid(from, (comma < 0 ? valueText.size() : comma) - from);
     const auto token = part.trimmed();
-    const auto match = spec.matchView(token);
+    const auto match = spec.match(token.toString());
     if (token.isEmpty() || !match.hasMatch()) {
       return false;
     }
-    const int repeat = match.hasCaptured(1) ? match.capturedView(1).toInt() : 1;
+    // hasCaptured/QStringView::toInt are Qt 6.0+; a participating group has a
+    // non-negative capturedEnd, so capture the digits as a string instead.
+    const int repeat = match.capturedEnd(1) >= 0 ? match.captured(1).toInt() : 1;
     if (repeat <= 0 || repeat > p_grid.m_columnTags.size() - column) {
       return false;
     }
     const auto single = match.capturedView(2);
     QString tag = part.toString();
-    if (match.hasCaptured(1)) {
+    if (match.capturedEnd(1) >= 0) {
       tag.replace(token.data() - part.data(), token.size(),
                   single.isEmpty() ? QStringLiteral("1") : single.toString());
     }
@@ -214,6 +245,10 @@ bool readColumns(QStringView p_value, TableGrid &p_grid) {
       p_grid.m_columnTags[column] = tag;
       p_grid.m_alignments[column] = alignment(single);
     }
+    if (comma < 0) {
+      break;
+    }
+    from = comma + 1;
   }
   return column == p_grid.m_columnTags.size();
 }
@@ -324,7 +359,13 @@ bool roundTrips(const QString &p_source, const TableGrid &p_grid) {
       }
       if (cell == row.cells().end() || (*cell)->colspan() != span.x() ||
           (*cell)->rowspan() != span.y() ||
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
           QUtf8StringView((*cell)->source()) != p_grid.m_cells.at(r).at(c)) {
+#else
+          // QUtf8StringView is Qt 6; decode the parser's UTF-8 cell slice.
+          QString::fromUtf8((*cell)->source().data(),
+                            int((*cell)->source().size())) != p_grid.m_cells.at(r).at(c)) {
+#endif
         return false;
       }
       ++cell;
@@ -358,7 +399,7 @@ AsciiDocTableSerializer::AsciiDocTableSerializer(const AsciiDocDocumentPtr &p_do
   m_start = p_block.m_start;
   bool schema = attrs.m_standalone;
   if (attrs.m_colsStart >= 0) {
-    const auto value = source.sliced(attrs.m_colsStart, attrs.m_colsLength);
+    const auto value = source.mid(attrs.m_colsStart, attrs.m_colsLength);
     if (!readColumns(value, m_grid)) {
       schema = false;
     }
@@ -369,11 +410,11 @@ AsciiDocTableSerializer::AsciiDocTableSerializer(const AsciiDocDocumentPtr &p_do
       m_quotedColumns = attrs.m_quoted;
     }
   }
-  m_context = source.sliced(attrs.m_context, m_start - attrs.m_context).toString();
-  m_source = source.sliced(m_start, p_block.m_end - m_start).toString();
+  m_context = source.mid(attrs.m_context, m_start - attrs.m_context).toString();
+  m_source = source.mid(m_start, p_block.m_end - m_start).toString();
   m_bodyStart = p_block.m_bodyStart - m_start;
   m_bodyEnd = p_block.m_bodyEnd - m_start;
-  const auto table = source.sliced(p_block.m_start, p_block.m_end - p_block.m_start);
+  const auto table = source.mid(p_block.m_start, p_block.m_end - p_block.m_start);
   if (!table.startsWith(u"|===\n") || !table.endsWith(u"\n|===")) {
     return;
   }
@@ -397,8 +438,8 @@ bool AsciiDocTableSerializer::matches(const AsciiDocDocument &p_document,
   const auto source = QStringView(p_document.source());
   return attrs.m_standalone == m_standalone && attrs.m_decorated == m_decorated &&
          start - attrs.m_context == m_context.size() &&
-         source.sliced(attrs.m_context, m_context.size()) == m_context &&
-         source.sliced(start, m_source.size()) == m_source;
+         source.mid(attrs.m_context, m_context.size()) == m_context &&
+         source.mid(start, m_source.size()) == m_source;
 }
 
 bool AsciiDocTableSerializer::mapFields() {
@@ -406,7 +447,8 @@ bool AsciiDocTableSerializer::mapFields() {
   // distinguishes escaped pipes in cell text from actual cell boundaries.
   static const QRegularExpression spec(
       QStringLiteral(R"(^(?:(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)\+)?[<^>]?(?:\.[<^>])?[adehlms]?$)"));
-  const auto source = QStringView(m_source).first(m_bodyEnd);
+  // QStringView::first(n) is Qt 6.0+; left(n) is the same prefix view.
+  const auto source = QStringView(m_source).left(m_bodyEnd);
   int pos = m_bodyStart;
   for (int r = 0; r < m_grid.m_cells.size(); ++r) {
     bool first = true;
@@ -419,7 +461,7 @@ bool AsciiDocTableSerializer::mapFields() {
       while (pos < m_bodyEnd && source.at(pos).isSpace()) {
         ++pos;
       }
-      const auto gap = source.sliced(previous, pos - previous);
+      const auto gap = source.mid(previous, pos - previous);
       if (first && r > 0 && r == m_grid.m_headerRows && gap == u"\n\n") {
         m_headerSeparator = true;
       } else if (first && r > 0 ? gap != u"\n" : !gap.isEmpty()) {
@@ -427,8 +469,14 @@ bool AsciiDocTableSerializer::mapFields() {
         m_grid.m_structural = false;
       }
       first = false;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       const int pipe = int(source.indexOf('|', pos));
-      if (pipe < 0 || (pos != pipe && !spec.matchView(source.sliced(pos, pipe - pos)).hasMatch())) {
+#else
+      // QStringView::indexOf is Qt 6.0+; search a copy of the mapped body.
+      const int pipe = int(source.toString().indexOf(QLatin1Char('|'), pos));
+#endif
+      if (pipe < 0 ||
+          (pos != pipe && !spec.match(source.mid(pos, pipe - pos).toString()).hasMatch())) {
         return false;
       }
       const int startSpec = pos;
@@ -441,7 +489,7 @@ bool AsciiDocTableSerializer::mapFields() {
       skipPadding();
       const int start = pos;
       const auto &text = m_grid.m_cells.at(r).at(c);
-      if (!source.sliced(pos).startsWith(text) || table::hasLineSeparator(text)) {
+      if (!source.mid(pos).startsWith(text) || table::hasLineSeparator(text)) {
         return false;
       }
       pos += int(text.size());
@@ -457,7 +505,7 @@ bool AsciiDocTableSerializer::mapFields() {
   if (pos != m_bodyEnd) {
     m_grid.m_structural = false;
   }
-  return source.sliced(pos).trimmed().isEmpty();
+  return source.mid(pos).trimmed().isEmpty();
 }
 
 QString AsciiDocTableSerializer::editedSource(const TableGrid &p_grid) const {
@@ -482,12 +530,21 @@ QString AsciiDocTableSerializer::editedSource(const TableGrid &p_grid) const {
       if (!safeText(text)) {
         return {};
       }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       result += source.sliced(pos, field.m_start - pos);
+#else
+      // QString has no operator+=(QStringView) on Qt 5.15; materialize the slice.
+      result += source.mid(pos, field.m_start - pos).toString();
+#endif
       result += text;
       pos = field.m_end;
     }
   }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   result += source.sliced(pos);
+#else
+  result += source.mid(pos).toString();
+#endif
   return result;
 }
 
@@ -495,7 +552,12 @@ QString AsciiDocTableSerializer::reshapedSource(const TableGrid &p_grid) const {
   const QStringView source(m_source);
   QString result;
   result.reserve(m_source.size());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   result += source.first(m_bodyStart);
+#else
+  // QStringView::first(n) and QString::operator+=(QStringView) are Qt 6.0+.
+  result += source.left(m_bodyStart).toString();
+#endif
   for (int r = 0; r < p_grid.m_cells.size(); ++r) {
     bool first = true;
     for (int c = 0; c < p_grid.m_alignments.size(); ++c) {
@@ -520,15 +582,20 @@ QString AsciiDocTableSerializer::reshapedSource(const TableGrid &p_grid) const {
         field = &m_fields.at(index);
       }
       const auto &text = p_grid.m_cells.at(r).at(c);
-      if ((!field || text != source.sliced(field->m_start, field->m_end - field->m_start)) &&
+      if ((!field || text != source.mid(field->m_start, field->m_end - field->m_start)) &&
           !safeText(text)) {
         return {};
       }
       auto spec =
-          field ? source.sliced(field->m_spec, field->m_pipe - field->m_spec) : QStringView();
+          field ? source.mid(field->m_spec, field->m_pipe - field->m_spec) : QStringView();
       const bool resize = !field || span != field->m_span;
       if (resize) {
-        spec = spec.sliced(spec.indexOf('+') + 1); // retain alignment and style
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        spec = spec.mid(spec.indexOf('+') + 1); // retain alignment and style
+#else
+        // QStringView::indexOf is Qt 6.0+; locate the separator on a copy.
+        spec = spec.mid(spec.toString().indexOf(QLatin1Char('+')) + 1);
+#endif
       }
       const bool addSpan = resize && span != QPoint(1, 1);
       const bool appendColumn = !field && c + 1 == p_grid.m_alignments.size();
@@ -546,18 +613,35 @@ QString AsciiDocTableSerializer::reshapedSource(const TableGrid &p_grid) const {
         }
         result += '+';
       }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       result += spec;
+#else
+      // QString has no operator+=(QStringView) on Qt 5.15; materialize the view.
+      result += spec.toString();
+#endif
       if (field) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         result += source.sliced(field->m_pipe, field->m_start - field->m_pipe);
+#else
+        result += source.mid(field->m_pipe, field->m_start - field->m_pipe).toString();
+#endif
         result += text;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         result += source.sliced(field->m_end, field->m_limit - field->m_end);
+#else
+        result += source.mid(field->m_end, field->m_limit - field->m_end).toString();
+#endif
       } else {
-        result += u"| ";
+        result += QLatin1String("| ");
         result += text;
       }
     }
   }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   result += source.sliced(m_bodyEnd);
+#else
+  result += source.mid(m_bodyEnd).toString();
+#endif
   return result;
 }
 
@@ -619,7 +703,9 @@ QString AsciiDocTableSerializer::copySource(const TableGrid &p_grid) const {
   // Standalone copies need the header/column options even when their lines
   // are outside the editable range. Do not duplicate a title or block anchor.
   QString attributes;
-  for (const auto line : QStringView(m_context).tokenize(QLatin1Char('\n'))) {
+  // QStringView::tokenize is Qt 6.0+; split() keeps the same empty lines.
+  const QStringList lines = m_context.split(QLatin1Char('\n'));
+  for (const auto &line : lines) {
     if (line.startsWith('[') && !line.startsWith(u"[[")) {
       attributes += line;
       attributes += '\n';
@@ -634,14 +720,14 @@ QString AsciiDocTableSerializer::copyHtml(const TableGrid &p_grid) const {
   }
   QString html = QStringLiteral("<table>"); // html-table-allow: clipboard generator
   for (int r = 0; r < p_grid.m_cells.size(); ++r) {
-    html += u"<tr>";
+    html += QLatin1String("<tr>");
     const bool heading = r < p_grid.m_headerRows;
     for (int c = 0; c < p_grid.m_alignments.size(); ++c) {
       const auto span = p_grid.m_spans.at(r).at(c);
       if (span.isNull()) {
         continue;
       }
-      html += heading ? u"<th" : u"<td";
+      html += heading ? QLatin1String("<th") : QLatin1String("<td");
       if (span.x() > 1) {
         html += QStringLiteral(" colspan=\"%1\"").arg(span.x());
       }
@@ -650,9 +736,9 @@ QString AsciiDocTableSerializer::copyHtml(const TableGrid &p_grid) const {
       }
       html += '>';
       html += p_grid.m_cells.at(r).at(c).toHtmlEscaped();
-      html += heading ? u"</th>" : u"</td>";
+      html += heading ? QLatin1String("</th>") : QLatin1String("</td>");
     }
-    html += u"</tr>";
+    html += QLatin1String("</tr>");
   }
   html += QStringLiteral("</table>"); // html-table-allow: clipboard generator
   return html;

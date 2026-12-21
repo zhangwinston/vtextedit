@@ -63,7 +63,10 @@ QString destination(const aq::Document::AttrMap &p_attributes, const std::string
 
 void appendRows(adoc::Block &p_block, const std::vector<aq::TableRow> &p_rows) {
   for (const auto &row : p_rows) {
-    auto &cells = p_block.m_rows.emplaceBack();
+    // QVector::emplaceBack is Qt 6 only; append() + last() yields the same
+    // default-constructed row on Qt 5.
+    p_block.m_rows.append(QVector<adoc::TableCell>{});
+    auto &cells = p_block.m_rows.last();
     cells.reserve(row.cells().size());
     for (const auto &cell : row.cells()) {
       cells.append({QString::fromStdString(cell->source()), cell->colspan(), cell->rowspan()});
@@ -152,9 +155,13 @@ struct AsciiDocDocument::Data {
 
   void addTarget(const QString &p_id, int p_position) {
     if (!p_id.isEmpty()) {
-      auto result = m_targets.tryEmplace(p_id, p_position);
-      if (!result.inserted && result.iterator.value() != p_position) {
-        result.iterator.value() = -1;
+      // QHash::tryEmplace is Qt 6 only; find-or-insert with the same
+      // no-overwrite, mismatch-marks-ambiguous semantics.
+      auto it = m_targets.find(p_id);
+      if (it == m_targets.end()) {
+        it = m_targets.insert(p_id, p_position);
+      } else if (it.value() != p_position) {
+        it.value() = -1;
       }
     }
   }
@@ -214,7 +221,9 @@ struct AsciiDocDocument::Data {
     starts.append(static_cast<int>(m_source.size()) + 1);
     auto end = [&](int p_line) { return starts[p_line + 1] - 1; };
     auto line = [&](int p_line) {
-      return QStringView(m_source).sliced(starts[p_line], end(p_line) - starts[p_line]);
+      // QStringView::mid is the same view for in-range positions and exists on
+      // Qt 5.15; QStringView::sliced is Qt 6.0+ only.
+      return m_source.mid(starts[p_line], end(p_line) - starts[p_line]);
     };
     auto valid = [count](aq::SourceRange p_range) {
       return p_range.first > 0 && p_range.first <= p_range.last && p_range.last <= count;
@@ -243,7 +252,10 @@ struct AsciiDocDocument::Data {
       m_diagnostics.append(QString::fromStdString(warning));
     }
     auto append = [&](aq::SourceRange p_range) -> adoc::Block & {
-      auto &b = m_blocks.emplaceBack();
+      // QVector::emplaceBack is Qt 6 only; append() + last() is the same
+      // default-constructed block on Qt 5.
+      m_blocks.append(adoc::Block{});
+      auto &b = m_blocks.last();
       b.m_firstLine = p_range.first - 1;
       b.m_lastLine = p_range.last - 1;
       b.m_start = b.m_bodyStart = starts[b.m_firstLine];
@@ -461,15 +473,15 @@ struct AsciiDocDocument::Data {
       // Prefix slices include the newline. The final sentinel is one past
       // the new string, even when the old document was longer.
       while (prefix + 1 < count && starts[prefix + 1] <= old.size() &&
-             text.sliced(starts[prefix], starts[prefix + 1] - starts[prefix]) ==
-                 old.sliced(starts[prefix], starts[prefix + 1] - starts[prefix])) {
+             text.mid(starts[prefix], starts[prefix + 1] - starts[prefix]) ==
+                 old.mid(starts[prefix], starts[prefix + 1] - starts[prefix])) {
         ++prefix;
       }
       // Do not match a repeated line twice when a copy was inserted or deleted.
       while (suffix > prefix && suffix - lineDelta > prefix) {
         const int start = starts[suffix - 1] - charDelta;
         if (start < 0 || (start > 0 && old[start - 1] != '\n') ||
-            old.sliced(start, line(suffix - 1).size()) != line(suffix - 1)) {
+            old.mid(start, line(suffix - 1).size()) != line(suffix - 1)) {
           break;
         }
         --suffix;
@@ -560,9 +572,11 @@ void appendInlineConcealment(QStringView p_source, const InlineSpan &p_span, boo
       return;
     }
     const int first = p_ranges.m_spans.size();
-    p_ranges.m_spans.emplaceBack(p_start, p_bodyStart);
+    // QVector::emplaceBack is Qt 6 only; the braces invoke the same
+    // ElementRegion constructor on Qt 5.
+    p_ranges.m_spans.append({p_start, p_bodyStart});
     if (p_bodyEnd < p_end) {
-      p_ranges.m_spans.emplaceBack(p_bodyEnd, p_end);
+      p_ranges.m_spans.append({p_bodyEnd, p_end});
     }
     p_ranges.m_elements.append(
         {{p_start, p_end}, p_kind, first, int(p_ranges.m_spans.size()) - first});
@@ -585,9 +599,9 @@ void appendInlineConcealment(QStringView p_source, const InlineSpan &p_span, boo
     if (p_span.m_bodyEnd < p_span.m_end) {
       const bool angled = p_source[p_span.m_start] == u'<';
       const int end = p_span.m_end - (angled ? 2 : 1);
-      const auto tail = p_source.sliced(p_span.m_bodyEnd, end - p_span.m_bodyEnd).trimmed();
+      const auto tail = p_source.mid(p_span.m_bodyEnd, end - p_span.m_bodyEnd).trimmed();
       if (tail.startsWith(angled ? u',' : u'[')) {
-        const auto label = tail.sliced(1).trimmed();
+        const auto label = tail.mid(1).trimmed();
         if (!label.isEmpty()) {
           hasLabel = true;
           labelStart = int(label.data() - p_source.data());
@@ -769,19 +783,21 @@ struct ViewerHeadings {
                              [](QChar p_ch) { return p_ch.isSpace() || p_ch.isNull(); })) {
         return false;
       }
-      auto entry = nextSuffix.tryEmplace(id, 2);
-      if (!entry.inserted) {
+      auto entry = nextSuffix.find(id);
+      if (entry == nextSuffix.end()) {
+        nextSuffix.insert(id, 2);
+      } else {
         const auto base = id;
         do {
-          id = base + '-' + QString::number(entry.iterator.value()++);
+          id = base + '-' + QString::number(entry.value()++);
         } while (nextSuffix.contains(id));
         nextSuffix.insert(id, 2);
       }
       p_ids.append(id);
       if (p_mapping) {
         p_mapping->m_byLine.insert(heading.m_line, id);
-        if (!native.isEmpty()) {
-          p_mapping->m_byTarget.tryEmplace(native, id);
+        if (!native.isEmpty() && !p_mapping->m_byTarget.contains(native)) {
+          p_mapping->m_byTarget.insert(native, id);
         }
       }
     }
@@ -802,11 +818,25 @@ void appendCode(QString &p_html, QStringView p_text) {
     if (ch != '&' && ch != '<' && ch != '>') {
       continue;
     }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     p_html += p_text.sliced(from, i - from);
-    p_html += ch == '&' ? u"&amp;" : ch == '<' ? u"&lt;" : u"&gt;";
+#else
+    // QString has no operator+=(QStringView) on Qt 5.15; the slice copy is a
+    // per-render path, so materialize it only there.
+    p_html += p_text.mid(from, i - from).toString();
+#endif
+    // QString has no operator+=(const char16_t *) on Qt 5.15; the ASCII
+    // entities encode to identical UTF-16 as QLatin1String on both Qt
+    // versions.
+    p_html += ch == '&' ? QLatin1String("&amp;")
+             : ch == '<' ? QLatin1String("&lt;") : QLatin1String("&gt;");
     from = i + 1;
   }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   p_html += p_text.sliced(from);
+#else
+  p_html += p_text.mid(from).toString();
+#endif
 }
 
 class ViewerListings {
@@ -839,16 +869,19 @@ public:
       }
       html += QStringLiteral(" class=\"vx-codeblock ") + theme.className + '"';
     }
-    html += u"><code";
+    // QString has no operator+=(const char16_t *) on Qt 5.15; these ASCII
+    // fragments encode to identical UTF-16 as QLatin1String on both Qt
+    // versions.
+    html += QLatin1String("><code");
     const auto range = p_block.source_range();
     const bool mapped = m_options.m_sourcePositions && range.first > 0;
     if (mapped || !language.isEmpty()) {
-      html += u" class=\"";
+      html += QLatin1String(" class=\"");
       if (mapped) {
-        html += u"source-line";
+        html += QLatin1String("source-line");
       }
       if (!language.isEmpty()) {
-        html += mapped ? u" lang-" : u"lang-";
+        html += mapped ? QLatin1String(" lang-") : QLatin1String("lang-");
         html += language.toLower().toHtmlEscaped();
       }
       html += '"';
@@ -872,15 +905,15 @@ public:
             body.at(token.offset + token.length - 1).isHighSurrogate()) {
           throw std::runtime_error("Invalid native syntax range");
         }
-        appendCode(html, body.sliced(offset, token.offset - offset));
-        html += u"<span class=\"";
+        appendCode(html, body.mid(offset, token.offset - offset));
+        html += QLatin1String("<span class=\"");
         html += result.styles.at(token.styleIndex).className;
-        html += u"\">";
-        appendCode(html, body.sliced(token.offset, token.length));
-        html += u"</span>";
+        html += QLatin1String("\">");
+        appendCode(html, body.mid(token.offset, token.length));
+        html += QLatin1String("</span>");
         offset = token.offset + token.length;
       }
-      appendCode(html, body.sliced(offset));
+      appendCode(html, body.mid(offset));
       if (!result.css.isEmpty() && !m_rules.contains(result.css)) {
         m_rules.insert(result.css);
         m_css += result.css;
@@ -888,7 +921,7 @@ public:
     } else {
       appendCode(html, body);
     }
-    html += u"</code></pre>\n";
+    html += QLatin1String("</code></pre>\n");
     return html.toStdString();
   }
 

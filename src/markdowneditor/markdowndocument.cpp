@@ -3,8 +3,10 @@
 #include "cmarkadapter.h"
 
 #include <QMutexLocker>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QStringDecoder>
 #include <QStringTokenizer>
+#endif
 
 #include <cmark_ctype.h>
 #include <houdini.h>
@@ -107,12 +109,27 @@ QString MarkdownDocument::renderHtml(const QStringList &p_headingIds, bool p_aut
 }
 
 namespace {
+// QByteArrayView is Qt 6 only; Qt 5 callers pass a QByteArray, which shares
+// the same bytes without copying.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+using QByteArrayViewCompat = QByteArrayView;
+#else
+using QByteArrayViewCompat = QByteArray;
+#endif
+
 // Only the file's initial BOM is metadata. A U+FEFF at the beginning of an
 // inline literal (including a decoded character reference) is content.
-QString decodeUtf8(QByteArrayView p_bytes) {
+QString decodeUtf8(QByteArrayViewCompat p_bytes) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   QStringDecoder decoder(QStringDecoder::Utf8,
                          QStringDecoder::Flag::ConvertInitialBom | QStringDecoder::Flag::Stateless);
   return decoder(p_bytes);
+#else
+  // QStringConverter::ConvertInitialBom is Qt 6 only. Qt 5's UTF-8 decoding
+  // never treats a BOM as metadata, so an initial BOM decodes to U+FEFF
+  // content, which is what ConvertInitialBom produces on Qt 6.
+  return QString::fromUtf8(p_bytes.data(), int(p_bytes.size()));
+#endif
 }
 
 // A backslash escape consumes the LF without advancing cmark's inline
@@ -173,7 +190,7 @@ QString decodeEntity(QStringView p_source, int &p_position) {
   }
   if (end == p_source.size() || p_source.at(end) != u';')
     return {};
-  const auto token = p_source.sliced(p_position, end + 1 - p_position).toLatin1();
+  const auto token = p_source.mid(p_position, end + 1 - p_position).toLatin1();
   cmark_strbuf buffer = CMARK_BUF_INIT(cmark_get_default_mem_allocator());
   const int consumed = houdini_unescape_ent(
       &buffer, reinterpret_cast<const uint8_t *>(token.constData()), token.size());
@@ -199,25 +216,33 @@ void appendInlineRun(QJsonArray &p_runs, cmark_node *p_node, const QString &p_li
   const int line = p_node->start_line - 1;
   const bool code = p_node->type == CMARK_NODE_CODE;
   const auto parent = p_node->parent->type;
-  const auto span = p_source.sliced(start, end - start);
+  const auto span = p_source.mid(start, end - start);
   if (code) {
     int ticks = 0;
     while (ticks < span.size() && span.at(ticks) == u'`')
       ++ticks;
-    if (!ticks || ticks * 2 >= span.size() || !span.endsWith(span.first(ticks)))
+    // QStringView::first(n) is Qt 6 only; left(n) is the same view for an
+    // in-range count on Qt 5.15.
+    if (!ticks || ticks * 2 >= span.size() || !span.endsWith(span.left(ticks)))
       return;
     start += ticks;
     end -= ticks;
   } else if (parent == CMARK_NODE_WIKILINK) {
     // Its text child spans target|label, but renders only the part after '|'.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     start += span.indexOf(u'|') + 1;
+#else
+    // QStringView::indexOf is Qt 6 only; search a materialized copy (one per
+    // wikilink run).
+    start += span.toString().indexOf(u'|') + 1;
+#endif
   } else if (p_node->next && (p_node->next->type == CMARK_NODE_LINEBREAK ||
                               p_node->next->type == CMARK_NODE_SOFTBREAK)) {
     // Without linkification, the reported end can include trimmed spaces.
     while (end > start && cmark_isspace(p_source.at(end - 1).toLatin1()))
       --end;
   }
-  const auto raw = p_source.sliced(start, end - start);
+  const auto raw = p_source.mid(start, end - start);
   if (raw == p_literal) {
     p_runs.append(QJsonArray{line, start, end, p_literal});
     return;
@@ -266,7 +291,7 @@ void appendInlineRun(QJsonArray &p_runs, cmark_node *p_node, const QString &p_li
   if (code && displayed.size() == p_literal.size() + 2 && displayed.startsWith(u' ') &&
       displayed.endsWith(u' ')) {
     // A matching pair of padding spaces is not part of the code literal.
-    displayed = displayed.sliced(1, p_literal.size());
+    displayed = displayed.mid(1, p_literal.size());
     boundaries.removeFirst();
     boundaries.removeLast();
     start = boundaries.first().toInt();
@@ -285,14 +310,17 @@ void appendCodeLines(QJsonArray &p_runs, const cmark_node *p_node, QStringView p
   // The literal omits both fences, loses only container/indent prefixes on
   // each content line, and may have a synthetic final newline at EOF.
   int line = p_node->start_line - 1 + (p_node->as.code.fenced ? 1 : 0);
-  for (auto part : p_literal.tokenize(u'\n')) {
+  // QStringView::tokenize is Qt 6 only; QString::split() with the default
+  // KeepEmptyParts behavior produces the same parts on Qt 5.
+  const QString literal = p_literal.toString();
+  for (const QString &part : literal.split(u'\n')) {
     if (line >= p_node->end_line || line >= p_offsets.lineCount())
       break;
     const int end = p_offsets.lineEndQCharOffset(line);
     const int start = end - part.size();
     if (!part.isEmpty() && start >= p_offsets.lineStartQCharOffset(line) &&
-        p_source.sliced(start, part.size()) == part)
-      p_runs.append(QJsonArray{line, start, end, part.toString()});
+        p_source.mid(start, part.size()) == part)
+      p_runs.append(QJsonArray{line, start, end, part});
     ++line;
   }
 }

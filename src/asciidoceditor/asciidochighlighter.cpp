@@ -182,7 +182,7 @@ void AsciiDocHighlighter::setSnapshot(const AsciiDocDocumentPtr &p_document) {
       }
       const int start = block.m_bodyStart;
       const int end = block.m_bodyEnd;
-      const auto body = source.sliced(start, end - start);
+      const auto body = source.mid(start, end - start);
       while (old < previous.size() && previous.at(old).m_start < start) {
         retire();
       }
@@ -196,7 +196,10 @@ void AsciiDocHighlighter::setSnapshot(const AsciiDocDocumentPtr &p_document) {
         }
         retire();
       }
-      auto &added = m_sources.emplaceBack();
+      // QVector::emplaceBack is Qt 6 only; append() + last() is the same
+      // default-constructed entry on Qt 5.
+      m_sources.append(SourceBlock{});
+      auto &added = m_sources.last();
       added.m_start = start;
       added.m_end = end;
       added.m_language = block.m_language;
