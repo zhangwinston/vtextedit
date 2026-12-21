@@ -8,7 +8,11 @@
 #include <QDebug>
 #include <QEvent>
 #include <QFutureWatcher>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QPromise>
+#else
+#include <QFutureInterface>
+#endif
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QTextBlock>
@@ -543,11 +547,21 @@ private:
         m_timer.start();
         return;
       }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
       m_matches = watcher->future().takeResult();
+#else
+      m_matches = watcher->future().result();
+#endif
       publish();
     });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     QPromise<Matches> promise;
     promise.start();
+#else
+    // QPromise is Qt 6 only; QFutureInterface drives the same future on Qt 5.
+    QFutureInterface<Matches> promise;
+    promise.reportStarted();
+#endif
     watcher->setFuture(promise.future());
     QThreadPool::globalInstance()->start(
         [promise = std::move(promise), snapshot = m_owner->searchSnapshot(),
@@ -574,9 +588,15 @@ private:
                                             matches.append({first, snapshot.first + end + skipped});
                                             return true;
                                           });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             promise.addResult(std::move(matches));
           }
           promise.finish();
+#else
+            promise.reportResult(std::move(matches));
+          }
+          promise.reportFinished();
+#endif
         });
   }
 
