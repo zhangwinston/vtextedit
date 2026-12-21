@@ -618,8 +618,9 @@ PreviewReplacementResult::Status AsciiDocPreview::replaceSource(TablePreviewWidg
   const int delta = int(p_text.size()) - int(expected.size());
   // The serializer has verified the fragment with the native parser. The
   // opening delimiter can move when a new cols line precedes it.
-  const auto original = QStringView(expected).sliced(binding->m_start - start);
-  const auto delimiter = original.first(original.indexOf(u'\n') + 1);
+  const auto original = expected.mid(binding->m_start - start);
+  // QString::first(qsizetype) is Qt 6.0+; left() is the same prefix slice.
+  const auto delimiter = original.left(original.indexOf(u'\n') + 1);
   const int opening = int(p_text.indexOf(delimiter));
   if (delimiter.isEmpty() || opening < 0 || (opening > 0 && p_text.at(opening - 1) != u'\n')) {
     return Result::ParseFailure;
@@ -647,7 +648,7 @@ PreviewReplacementResult::Status AsciiDocPreview::replaceSource(TablePreviewWidg
   QPointer<TablePreviewWidget> table(p_table);
   m_writing = m_ownInvalidation = true;
   cursor.beginEditBlock();
-  cursor.insertText(p_text.sliced(prefix, p_text.size() - prefix - suffix));
+  cursor.insertText(p_text.mid(prefix, p_text.size() - prefix - suffix));
   cursor.endEditBlock();
   if (!self) {
     return Result::UnknownIdentity;
@@ -1012,7 +1013,9 @@ QSet<int> AsciiDocPreview::update(const AsciiDocDocumentPtr &p_document, const C
     }
     if (p_widget) {
       p_widget->installEventFilter(this);
-      auto &item = next.emplaceBack();
+      // QList::emplaceBack is Qt 6.0+; value-construct the item and append it.
+      next.append(Item());
+      auto &item = next.last();
       item.m_widget = p_widget;
       item.m_start = p_start;
       item.m_end = p_end;
@@ -1028,7 +1031,7 @@ QSet<int> AsciiDocPreview::update(const AsciiDocDocumentPtr &p_document, const C
     if (!enabled(block.m_kind, config.m_inplacePreviewSources)) {
       continue;
     }
-    const auto raw = source.sliced(block.m_start, block.m_end - block.m_start);
+    const auto raw = source.mid(block.m_start, block.m_end - block.m_start);
     const auto index = live.value(block.m_start, -1);
     if (index >= 0) {
       const auto &item = m_items.at(index);
@@ -1065,7 +1068,7 @@ QSet<int> AsciiDocPreview::update(const AsciiDocDocumentPtr &p_document, const C
       }
     }
     if (!widget) {
-      const auto body = source.sliced(block.m_bodyStart, block.m_bodyEnd - block.m_bodyStart);
+      const auto body = source.mid(block.m_bodyStart, block.m_bodyEnd - block.m_bodyStart);
       switch (block.m_kind) {
       case Kind::Image:
       case Kind::Stem:
@@ -1083,7 +1086,12 @@ QSet<int> AsciiDocPreview::update(const AsciiDocDocumentPtr &p_document, const C
         label->setAutoFillBackground(true);
         auto text = block.m_target.toUpper();
         text += QStringLiteral(": ");
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         label->setText(text.append(body.trimmed()));
+#else
+        // QString::append(QStringView) is Qt 6.0+; materialize the trimmed body.
+        label->setText(text.append(body.toString().trimmed()));
+#endif
         widget = label;
         break;
       }
@@ -1164,7 +1172,7 @@ QSet<int> AsciiDocPreview::update(const AsciiDocDocumentPtr &p_document, const C
     }
     const auto kind = span.m_kind == adoc::InlineKind::Image ? Kind::Image : Kind::Stem;
     if (enabled(kind, config.m_inplacePreviewSources)) {
-      const auto raw = source.sliced(span.m_start, span.m_end - span.m_start);
+      const auto raw = source.mid(span.m_start, span.m_end - span.m_start);
       const int index = liveInline.value(span.m_start, -1);
       if (index >= 0) {
         const auto &item = m_items.at(index);
@@ -1176,7 +1184,7 @@ QSet<int> AsciiDocPreview::update(const AsciiDocDocumentPtr &p_document, const C
           continue;
         }
       }
-      const auto body = source.sliced(span.m_bodyStart, span.m_bodyEnd - span.m_bodyStart);
+      const auto body = source.mid(span.m_bodyStart, span.m_bodyEnd - span.m_bodyStart);
       auto *widget =
           imagePreview(config, kind, span.m_target, body, true, span.m_asciiMath, parent);
       if (!add(widget, span.m_start, span.m_end, true, kind, span.m_target)) {
