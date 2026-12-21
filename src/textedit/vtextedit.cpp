@@ -1441,6 +1441,26 @@ bool VTextEdit::isViewportWidgetFocused() const {
   return false;
 }
 
+void VTextEdit::ensureBottomCursorMargin(int p_marginLines) {
+  if (p_marginLines <= 0) {
+    return;
+  }
+
+  auto *vbar = verticalScrollBar();
+  if (!vbar || vbar->value() >= vbar->maximum()) {
+    return;
+  }
+
+  const QRect cRect = cursorRect();
+  const int lineHeight = qMax(1, fontMetrics().lineSpacing());
+  const int limitY = viewport()->height() - p_marginLines * lineHeight;
+  if (cRect.bottom() <= limitY) {
+    return;
+  }
+
+  vbar->setValue(vbar->value() + (cRect.bottom() - limitY));
+}
+
 void VTextEdit::setCenterCursor(CenterCursor p_centerCursor) {
   if (m_centerCursor != p_centerCursor) {
     m_centerCursor = p_centerCursor;

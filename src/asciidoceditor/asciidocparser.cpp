@@ -1,7 +1,11 @@
 #include "asciidocparser.h"
 
 #include <QFutureWatcher>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QPromise>
+#else
+#include <QFutureInterface>
+#endif
 #include <QTextDocument>
 #include <QThreadPool>
 
@@ -61,14 +65,25 @@ void AsciiDocParser::startParse() {
 
   // The worker owns only values. Destroying the editor disconnects delivery without
   // waiting for the native parser or leaving a raw QObject pointer on another thread.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
   QPromise<AsciiDocDocumentPtr> promise;
   promise.start();
+#else
+  // QPromise is Qt 6 only; QFutureInterface drives the same future on Qt 5.
+  QFutureInterface<AsciiDocDocumentPtr> promise;
+  promise.reportStarted();
+#endif
   watcher->setFuture(promise.future());
   auto source = m_document->toRawText();
   source.replace(QChar::ParagraphSeparator, '\n');
   QThreadPool::globalInstance()->start(
       [source = std::move(source), previous = m_previous, promise = std::move(promise)]() mutable {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         promise.addResult(AsciiDocDocument::parseWithCache(std::move(source), previous));
         promise.finish();
+#else
+        promise.reportResult(AsciiDocDocument::parseWithCache(std::move(source), previous));
+        promise.reportFinished();
+#endif
       });
 }
