@@ -60,16 +60,16 @@ private:
   mutable Resources m_resources;
   mutable bool m_missingPreviews = false;
   mutable bool m_refreshing = false;
-};
 
-// Qt 5 provides no qHash for QPair keys; compose the two members' hashes the
-// way Qt 6's qHash(QPair) does. Found through ResourceKind's ADL namespace.
+  // Qt 5 provides no qHash(QPair); compose the two members' hashes the way
+  // Qt 6's qHash(QPair) does. Hidden friend: found by QHash's lookup through
+  // ResourceKind's ADL namespace, with access to the private enum.
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-inline uint qHash(const QPair<AsciiDocTablePreviewAdapter::ResourceKind, QString> &p_key,
-                  uint p_seed = 0) noexcept {
-  return ::qHash(static_cast<uint>(p_key.first), ::qHash(p_key.second, p_seed));
-}
+  friend inline uint qHash(const QPair<ResourceKind, QString> &p_key, uint p_seed = 0) noexcept {
+    return ::qHash(static_cast<uint>(p_key.first), ::qHash(p_key.second, p_seed));
+  }
 #endif
+};
 } // namespace vte
 
 #endif
