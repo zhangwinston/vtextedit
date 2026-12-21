@@ -52,7 +52,12 @@ TableGrid MarkdownTablePreviewAdapter::bind(const QSharedPointer<const TablePrev
   grid.m_cells = p_table->cells();
   grid.m_cells.resize(rows);
   grid.m_alignments = p_table->alignments();
-  grid.m_alignments.resize(columns, PreviewTableAlignment::None);
+  // QVector::resize(n, value) is Qt 6+; grow and default only the new slots.
+  const int alignmentOldSize = grid.m_alignments.size();
+  grid.m_alignments.resize(columns);
+  for (int i = alignmentOldSize; i < columns; ++i) {
+    grid.m_alignments[i] = PreviewTableAlignment::None;
+  }
   grid.m_tags.resize(rows);
   grid.m_spans.resize(rows);
   m_rowTags.resize(rows);
@@ -64,7 +69,12 @@ TableGrid MarkdownTablePreviewAdapter::bind(const QSharedPointer<const TablePrev
     auto &tags = grid.m_tags[r];
     auto &spans = grid.m_spans[r];
     tags.resize(columns);
-    spans.resize(columns, QPoint(1, 1));
+    // Same Qt 6 resize(n, value) treatment: keep existing entries.
+    const int spanOldSize = spans.size();
+    spans.resize(columns);
+    for (int i = spanOldSize; i < columns; ++i) {
+      spans[i] = QPoint(1, 1);
+    }
     if (r >= p_table->gridRowCount()) {
       continue;
     }

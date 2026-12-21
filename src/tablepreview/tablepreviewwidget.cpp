@@ -1,6 +1,7 @@
 #include "tablepreviewwidget.h"
 
 #include <QFontMetricsF>
+#include <QCoreApplication>
 #include <QMenu>
 #include <QScopedValueRollback>
 #include <QScrollBar>
