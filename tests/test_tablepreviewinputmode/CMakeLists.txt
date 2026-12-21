@@ -22,7 +22,9 @@ add_executable(test_tablepreviewinputmode
     ${MDEDITOR_FOLDER}/preview.cpp ${MDEDITOR_FOLDER}/previewbuilder.h
     ${MDEDITOR_FOLDER}/previewlogging.cpp ${MDEDITOR_FOLDER}/previewlogging.h
     ${MDEDITOR_FOLDER}/previewwidget.cpp
+    ${MDEDITOR_FOLDER}/blocktextdata.cpp
     ${MDEDITOR_FOLDER}/textdocumentlayout.cpp ${MDEDITOR_FOLDER}/textdocumentlayout.h
+    ${MDEDITOR_FOLDER}/optimized_blocktextdata.cpp
     ${MDEDITOR_FOLDER}/documentresourcemgr.cpp ${MDEDITOR_FOLDER}/documentresourcemgr.h
     ${MDEDITOR_FOLDER}/previewdata.cpp
     ${MDEDITOR_FOLDER}/markdownfoldingprovider.cpp ${MDEDITOR_FOLDER}/markdownfoldingprovider.h
