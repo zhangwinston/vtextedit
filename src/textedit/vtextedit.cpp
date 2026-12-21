@@ -806,7 +806,8 @@ bool VTextEdit::eventFilter(QObject *p_obj, QEvent *p_event) {
   switch (p_event->type()) {
 
   // add by zhangyw leaderkey skip, navigationMode skip extra keys
-  case QEvent::FocusIn: {
+  case QEvent::FocusIn:
+    updateSteadyCursor();
     if (m_leaderKeyReleaseCount > 0) {
       m_leaderKeyReleaseCount = 0;
     }
@@ -815,7 +816,6 @@ bool VTextEdit::eventFilter(QObject *p_obj, QEvent *p_event) {
     }
     recoverInputMethodEnabled();
     break;
-  }
   case QEvent::ShortcutOverride: {
     // This event is sent when a shortcut is about to trigger.
     // If the override event is accepted, the event is delivered
@@ -863,10 +863,6 @@ bool VTextEdit::eventFilter(QObject *p_obj, QEvent *p_event) {
 
     break;
   }
-
-  case QEvent::FocusIn:
-    updateSteadyCursor();
-    break;
 
   case QEvent::FocusOut:
     updateSteadyCursor();
