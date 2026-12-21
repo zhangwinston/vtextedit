@@ -305,7 +305,7 @@ void BlockLinesData::blockDrawOptimized(QPainter *painter, QPointF pos,
 void BlockLinesData::drawOptimized(QPainter *painter, const QPointF &offset,
                                    const QAbstractTextDocumentLayout::PaintContext &context,
                                    const QVector<QTextLayout::FormatRange> &selections,
-                                   QTextOption option, QTextBlock &block) {
+                                   QTextOption option, const QTextBlock &block) {
   // 检查缓存是否已初始化
   if (!m_fontCache || !m_layoutCache || !m_profiler) {
     // 尝试初始化缓存

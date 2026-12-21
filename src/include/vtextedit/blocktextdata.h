@@ -125,7 +125,7 @@ public:
   void drawOptimized(QPainter *painter, const QPointF &offset,
                      const QAbstractTextDocumentLayout::PaintContext &context,
                      const QVector<QTextLayout::FormatRange> &selections, QTextOption option,
-                     QTextBlock &block);
+                     const QTextBlock &block);
   void drawSelectionsOptimized(QPainter *painter, const QPointF &position,
                                const QVector<QTextLayout::FormatRange> &selections,
                                const QRectF &clip, int firstLine, int lastLine,
