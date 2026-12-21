@@ -106,7 +106,13 @@ void AsciiDocTablePreviewAdapter::refreshPreviews(TablePreviewWidget *p_widget) 
             entry.m_elementSource =
                 entry.m_sourceCell.mid(entry.m_start, entry.m_end - entry.m_start);
             entry.m_source = p_kind;
+            // QPixmap::deviceIndependentSize is Qt 6+; the preview pixmaps have a
+      // device pixel ratio of 1, so the plain size is the same value on Qt 5.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             auto size = pixmap.deviceIndependentSize().toSize();
+#else
+            auto size = pixmap.size();
+#endif
             if (size.height() > maxHeight) {
               size.scale(size.width(), maxHeight, Qt::KeepAspectRatio);
             }
