@@ -293,10 +293,14 @@ public:
   void setResourceLoader(VRichTextEditor::ResourceLoader p_loader) {
     m_loader = std::move(p_loader);
     if (m_loader) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
       setResourceProvider([](const QUrl &) -> QVariant { return QVariant(); });
+#endif
       setBaseUrl(VRichTextEditor::opaqueResourceBaseUrl());
     } else {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
       setResourceProvider(QTextDocument::ResourceProvider());
+#endif
       setBaseUrl(QUrl());
     }
     clearResourceCache();
@@ -790,7 +794,11 @@ void paintTaskMarkers(VTextEdit *p_edit, QPainter &p_painter, const QRect &p_cli
   const auto cursor = p_edit->textCursor();
   const auto base = p_palette.color(QPalette::Base);
   const auto border = blendColors(base, p_palette.color(QPalette::Text), 145);
+  #if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
   const auto accent = p_edit->palette().color(QPalette::Active, QPalette::Accent);
+#else
+  const auto accent = p_edit->palette().color(QPalette::Active, QPalette::Highlight);
+#endif
   const auto tick = qGray(accent.rgb()) > 160 ? Qt::black : Qt::white;
 
   p_painter.save();
@@ -2967,7 +2975,7 @@ bool VRichTextEditor::eventFilter(QObject *p_obj, QEvent *p_event) {
     switch (p_event->type()) {
     case QEvent::MouseMove: {
       auto *me = static_cast<QMouseEvent *>(p_event);
-      const QPoint pos = me->position().toPoint();
+      const QPoint pos = me->pos();
       if (m_resizingImage) {
         const QPoint delta = pos - m_resizeStartVpPos;
         const qreal startW = qMax(1.0, m_resizeStartSize.width());
@@ -3034,7 +3042,7 @@ bool VRichTextEditor::eventFilter(QObject *p_obj, QEvent *p_event) {
       auto *me = static_cast<QMouseEvent *>(p_event);
       m_pointerInsideLangCombo = false;
       if (me->button() == Qt::LeftButton && !isReadOnly() && !m_hoveredImageSpan.isNull()) {
-        const QPoint pos = me->position().toPoint();
+        const QPoint pos = me->pos();
         const QTextCursor cur = revalidateTrackedImage(m_hoveredImageSpan, m_hoveredImageSrc);
         if (!cur.isNull()) {
           const QRectF imgRect = imageViewportRect(cur.selectionStart(), cur.charFormat());
@@ -3057,7 +3065,7 @@ bool VRichTextEditor::eventFilter(QObject *p_obj, QEvent *p_event) {
         }
       }
       if (me->button() == Qt::LeftButton) {
-        m_linkPressPos = me->position().toPoint();
+        m_linkPressPos = me->pos();
         m_linkPressUrl = m_textEdit->anchorAt(m_linkPressPos);
       } else {
         m_linkPressUrl.clear();
@@ -3090,7 +3098,7 @@ bool VRichTextEditor::eventFilter(QObject *p_obj, QEvent *p_event) {
         return true;
       }
       if (me->button() == Qt::LeftButton && !m_linkPressUrl.isEmpty()) {
-        const QPoint relPos = me->position().toPoint();
+        const QPoint relPos = me->pos();
         const bool clickNoDrag =
             (relPos - m_linkPressPos).manhattanLength() <= QApplication::startDragDistance();
         const bool activateGesture = isReadOnly() || (me->modifiers() & Qt::ControlModifier);
