@@ -338,7 +338,13 @@ void paintSearchLine(QPainter &p_painter, const QTextBlock &p_block, const QText
     if (mixed && start < stop) {
       // A bidi boundary's cursor can be on the opposite side of a whole run.
       // Qt supplies selection bounds per visual run, including split ligatures.
+      // Same Qt 6.8 mode-parameter gate as the probe above: the bidi-span scan
+      // reads bounding rects only.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
       const auto spans = p_line.glyphRuns(start, stop - start, QTextLayout::RetrieveGlyphIndexes);
+#else
+      const auto spans = p_line.glyphRuns(start, stop - start);
+#endif
       QRectF previous;
       for (const auto &span : spans) {
         const auto rect = span.boundingRect();
