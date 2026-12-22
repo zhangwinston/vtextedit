@@ -2008,7 +2008,9 @@ VMarkdownEditor::VMarkdownEditor(const QSharedPointer<MarkdownEditorConfig> &p_c
 }
 
 VMarkdownEditor::~VMarkdownEditor() {
-  delete findChild<ConcealController *>(Qt::FindDirectChildrenOnly);
+  // The name-less findChild(options) overload is Qt 6.3+; an empty name is
+// the portable equivalent on every Qt version.
+  delete findChild<ConcealController *>(QString(), Qt::FindDirectChildrenOnly);
   delete findChild<HeadingSourceNumberer *>(QStringLiteral("vte_heading_source_numberer"),
                                             Qt::FindDirectChildrenOnly);
   delete findChild<MarkdownSourceFormatter *>(QStringLiteral("vte_markdown_source_formatter"),
@@ -2057,7 +2059,7 @@ VMarkdownEditor::SourceEditState VMarkdownEditor::sourceEditState() const {
       QStringLiteral("vte_heading_source_numberer"), Qt::FindDirectChildrenOnly);
   const auto formatter = findChild<MarkdownSourceFormatter *>(
       QStringLiteral("vte_markdown_source_formatter"), Qt::FindDirectChildrenOnly);
-  const auto conceal = findChild<ConcealController *>(Qt::FindDirectChildrenOnly);
+  const auto conceal = findChild<ConcealController *>(QString(), Qt::FindDirectChildrenOnly);
   const auto numbering = numberer ? numberer->sourceEditState() : SourceEditState::Settled;
   const auto formatting = formatter ? formatter->sourceEditState() : SourceEditState::Settled;
   const auto concealment = conceal ? conceal->sourceEditState() : SourceEditState::Settled;
