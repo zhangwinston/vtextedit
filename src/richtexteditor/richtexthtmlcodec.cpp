@@ -596,7 +596,11 @@ buildRichTextDefaultStyleSheet(const Theme *p_theme, const QString &p_inlineCode
 class ProvenanceProbeDocument : public QTextDocument {
 public:
   explicit ProvenanceProbeDocument(QTextDocument *p_liveDoc) : m_liveDoc(p_liveDoc) {
+// The resource provider API is Qt 6.1+; on Qt 5 the probe's own loadResource
+// override (below) is the resource gate.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 1, 0)
     setResourceProvider([](const QUrl &) -> QVariant { return QVariant(); });
+#endif
     if (m_liveDoc) {
       setDefaultFont(m_liveDoc->defaultFont());
       setBaseUrl(m_liveDoc->baseUrl());
