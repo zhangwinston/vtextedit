@@ -294,7 +294,14 @@ void paintSearchLine(QPainter &p_painter, const QTextBlock &p_block, const QText
   // dense unwrapped lines horizontally before visiting the individual hits.
   const auto *layout = p_block.layout();
   const bool rtl = layout->textOption().textDirection() == Qt::RightToLeft;
+  // The GlyphRunRetrieveMode parameter is Qt 6.8+; the two-argument form on
+// Qt 5 yields the same runs, and this check only reads RTL flags and
+// bounding rects, not glyph indexes.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
   const auto runs = p_line.glyphRuns(-1, -1, QTextLayout::RetrieveGlyphIndexes);
+#else
+  const auto runs = p_line.glyphRuns(-1, -1);
+#endif
   const bool mixed = std::any_of(runs.cbegin(), runs.cend(), [rtl](const QGlyphRun &p_run) {
     return p_run.isRightToLeft() != rtl;
   });
