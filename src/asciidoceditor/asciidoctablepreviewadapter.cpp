@@ -97,7 +97,8 @@ void AsciiDocTablePreviewAdapter::refreshPreviews(TablePreviewWidget *p_widget) 
           if (!pixmap.isNull()) {
             resources.insert(key, pixmap);
             auto &list = p_kind == PreviewData::ImageLink ? images : formulas;
-            auto &entry = list.emplaceBack();
+            list.append(TableCellInlinePreview{});
+            auto &entry = list.last();
             entry.m_row = row;
             entry.m_column = column;
             entry.m_start = p_element.m_startPos - offset;
